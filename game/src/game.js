@@ -21,10 +21,33 @@ const rivals = RIVAL_NAMES.map((name,i)=>({
   pace: .86 + i*.018, wobble: i*1.7
 }));
 const keys = {};
+let paused = false, heatWarned = false;
 addEventListener('keydown',e=>{ keys[e.key.toLowerCase()]=true;
+  Sound.unlock();
   if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(e.key.toLowerCase())) e.preventDefault();
   if(e.key===' ') useItem();
+  if(e.key.toLowerCase()==='m') flash(Sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON');
+  if(e.key.toLowerCase()==='p' && !SHOT){
+    paused = !paused;
+    Sound.pauseBlip(!paused);
+    if(paused){ Sound.silence(); document.getElementById('msg').textContent='PAUSED — P TO RESUME'; }
+    else document.getElementById('msg').textContent='';
+  }
+  if(e.key.toLowerCase()==='r' && !SHOT) restartRace();
 });
+// Full reset back to the grid: same rivals, fresh heat, new countdown.
+function restartRace(){
+  S.position=0; S.playerX=0; S.speed=0; S.lap=1; S.heat=0; S.item=null;
+  S.boostT=0; S.spinT=0; S.bumpT=0; S.draft=false; S.started=false;
+  S.finished=false; S.msgT=0; S.skyShift=0; S.total=0; S.time=0;
+  S.countdown=3.2; paused=false; heatWarned=false;
+  rivals.forEach((r,i)=>{
+    r.offset=[-.55,.55,-.3,.3,-.6,.6,0][i];
+    r.dist=900+i*650;
+  });
+  for(const s of segs) for(const it of s.items) it.taken=false;
+  document.getElementById('msg').textContent='';
+}
 addEventListener('keyup',e=>{ keys[e.key.toLowerCase()]=false; });
 
 function segAt(z){ return segs[Math.floor(z/SEG_LEN)%segs.length]; }
@@ -36,20 +59,27 @@ function racePos(){
 }
 function useItem(){
   if(!S.item || S.finished) return;
-  if(S.item==='pepper'){ S.boostT=2.2; S.heat=Math.min(100,S.heat+26); flash('PEPPER BOOST!'); }
-  else { S.heat=Math.max(0,S.heat-55); flash('COOLANT — HEAT DUMPED'); }
+  if(S.item==='pepper'){
+    S.boostT=2.2; S.heat=Math.min(100,S.heat+26);
+    flash('PEPPER BOOST!'); Sound.pepperBoost();
+  } else {
+    S.heat=Math.max(0,S.heat-55);
+    flash('COOLANT — HEAT DUMPED'); Sound.coolantVent();
+  }
   S.item=null;
 }
 function flash(t){ document.getElementById('msg').textContent=t; S.msgT=1.4; }
 
 function update(dt){
+  if(paused) return;
   S.time += dt;
   if(S.msgT>0){ S.msgT-=dt; if(S.msgT<=0) document.getElementById('msg').textContent=''; }
   if(S.countdown>0){
     S.countdown-=dt;
     document.getElementById('msg').textContent =
       S.countdown>2.2?'3':S.countdown>1.2?'2':S.countdown>.2?'1':'GO!';
-    if(S.countdown<=0){ S.started=true; S.msgT=.8; }
+    Sound.countdownBeep(S.countdown);
+    if(S.countdown<=0){ S.started=true; S.msgT=.8; Sound.go(); }
     return;
   }
   const seg = playerSeg();
@@ -86,7 +116,13 @@ function update(dt){
   if(!gas) S.heat -= dt*(brake?26:15);
   else if(!S.draft && S.boostT<=0) S.heat -= dt*4;
   S.heat = Math.max(0,Math.min(100,S.heat));
-  if(S.heat>=100 && S.spinT<=0){ S.spinT=1.6; S.heat=55; flash('OVERHEATED — SPIN!'); }
+  if(S.heat>=82 && !heatWarned){ heatWarned=true; Sound.heatWarning(); }
+  if(S.heat<64) heatWarned=false;
+  if(S.heat>=100 && S.spinT<=0){
+    S.spinT=1.6; S.heat=55; heatWarned=false;
+    flash('OVERHEATED — SPIN!'); Sound.overheatSpin();
+  }
+  Sound.drive(S.speed/MAX_SPEED, S.heat, S.draft, S.boostT>0, S.spinT>0);
 
   // off-road drag
   if(Math.abs(S.playerX)>1 && S.speed>MAX_SPEED*.40)
@@ -102,7 +138,11 @@ function update(dt){
     if(S.lap>3 && !S.finished){
       S.finished=true;
       flash(racePos()===1 ? 'YOU WIN!' : 'FINISH — P'+racePos());
-    } else flash('LAP '+S.lap+'/3');
+      Sound.finishFanfare(racePos()===1);
+    } else {
+      flash(S.lap===3 ? 'FINAL LAP!' : 'LAP '+S.lap+'/3');
+      Sound.lapBell(S.lap===3);
+    }
   }
   // rivals: pace with rubber-banding so the pack stays fightable
   for(const r of rivals){
@@ -115,7 +155,7 @@ function update(dt){
     const dz=r.dist-S.total;
     if(Math.abs(dz)<420 && Math.abs(r.offset-S.playerX)<.42 && S.speed>0 && S.bumpT<=0){
       S.bumpT=1.2; S.speed*=0.62; S.playerX += (S.playerX<r.offset?-1:1)*.45;
-      S.heat=Math.min(100,S.heat+8); flash('BUMP!');
+      S.heat=Math.min(100,S.heat+8); flash('BUMP!'); Sound.bump();
     }
   }
   // item pickup
@@ -124,6 +164,7 @@ function update(dt){
     if(!it.taken && Math.abs(it.offset-S.playerX)<.45 && !S.item){
       it.taken=true; S.item=it.kind;
       flash(it.kind==='pepper'?'PEPPER! SPACE = BOOST':'COOLANT! SPACE = VENT');
+      Sound.pickup(it.kind);
     }
   }
 }

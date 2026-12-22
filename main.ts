@@ -10,7 +10,7 @@ const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 function validateSaltflatEntry(): string[] {
   const problems: string[] = [];
   if (!existsSync(join(here, 'game', 'index.html'))) problems.push('game/index.html missing');
-  for (const script of ['track.js', 'render.js', 'game.js']) {
+  for (const script of ['track.js', 'render.js', 'sound.js', 'game.js']) {
     if (!existsSync(join(here, 'game', 'src', script))) problems.push(`game/src/${script} missing`);
   }
   if (!existsSync(join(here, 'vendor', 'makefun-game.ts'))) problems.push('vendor/makefun-game.ts missing');
